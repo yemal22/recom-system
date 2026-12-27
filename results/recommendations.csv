@@ -1,0 +1,31 @@
+movieId,title,ratings,score,weight,minimum
+7153,"Lord of the Rings: The Return of the King, The (2003)",67449,1.8982647706572178,1.0,100
+5952,"Lord of the Rings: The Two Towers, The (2002)",67463,1.829393076805371,1.0,100
+260,Star Wars: Episode IV - A New Hope (1977),85010,1.2829508369052631,1.0,100
+88125,Harry Potter and the Deathly Hallows: Part 2 (2011),20227,1.2458219109797621,1.0,100
+1196,Star Wars: Episode V - The Empire Strikes Back (1980),72151,1.2096157330507726,1.0,100
+81834,Harry Potter and the Deathly Hallows: Part 1 (2010),20969,1.1700834668108335,1.0,100
+69844,Harry Potter and the Half-Blood Prince (2009),21033,1.145011877387871,1.0,100
+8368,Harry Potter and the Prisoner of Azkaban (2004),31427,1.1352626978920517,1.0,100
+54001,Harry Potter and the Order of the Phoenix (2007),21073,1.1012621748744595,1.0,100
+40815,Harry Potter and the Goblet of Fire (2005),26211,1.100789908204335,1.0,100
+7153,"Lord of the Rings: The Return of the King, The (2003)",67449,1.3651385576203237,0.05,0
+5952,"Lord of the Rings: The Two Towers, The (2002)",67463,1.3301957039293881,0.05,0
+88125,Harry Potter and the Deathly Hallows: Part 2 (2011),20227,0.9942918197981567,0.05,0
+81834,Harry Potter and the Deathly Hallows: Part 1 (2010),20969,0.985446788023173,0.05,0
+69844,Harry Potter and the Half-Blood Prince (2009),21033,0.9647042707313175,0.05,0
+54001,Harry Potter and the Order of the Phoenix (2007),21073,0.9472442127328982,0.05,0
+33493,Star Wars: Episode III - Revenge of the Sith (2005),24773,0.9287859917161267,0.05,0
+106489,"Hobbit: The Desolation of Smaug, The (2013)",12175,0.9196458468897487,0.05,0
+40815,Harry Potter and the Goblet of Fire (2005),26211,0.9193690639365606,0.05,0
+98809,"Hobbit: An Unexpected Journey, The (2012)",16149,0.9174275116736139,0.05,0
+7153,"Lord of the Rings: The Return of the King, The (2003)",67449,1.3651385576203237,0.05,100
+5952,"Lord of the Rings: The Two Towers, The (2002)",67463,1.3301957039293881,0.05,100
+88125,Harry Potter and the Deathly Hallows: Part 2 (2011),20227,0.9942918197981567,0.05,100
+81834,Harry Potter and the Deathly Hallows: Part 1 (2010),20969,0.985446788023173,0.05,100
+69844,Harry Potter and the Half-Blood Prince (2009),21033,0.9647042707313175,0.05,100
+54001,Harry Potter and the Order of the Phoenix (2007),21073,0.9472442127328982,0.05,100
+33493,Star Wars: Episode III - Revenge of the Sith (2005),24773,0.9287859917161267,0.05,100
+106489,"Hobbit: The Desolation of Smaug, The (2013)",12175,0.9196458468897487,0.05,100
+40815,Harry Potter and the Goblet of Fire (2005),26211,0.9193690639365606,0.05,100
+98809,"Hobbit: An Unexpected Journey, The (2012)",16149,0.9174275116736139,0.05,100
