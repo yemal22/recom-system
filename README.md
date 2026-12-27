@@ -55,4 +55,6 @@ pdflatex main.tex
 
 The output is `report/main.pdf`. The datasets and fitted model stay outside Git.
 
+MovieLens data and derived results, including the fitted movie parameters, are subject to the [GroupLens usage conditions](MovieLens-LICENSE.txt). See Harper and Konstan (2015), [The MovieLens Datasets](https://doi.org/10.1145/2827872).
+
 This branch is an AI-assisted revision of the original notebooks and report. Codex helped with the implementation, experiments, checks and writing.

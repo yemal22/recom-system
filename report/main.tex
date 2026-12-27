@@ -1,0 +1,339 @@
+\documentclass{article}
+\usepackage{microtype,graphicx,booktabs,amsmath,amssymb}
+\usepackage[hyperfootnotes=false,hypertexnames=false]{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[accepted]{icml2023}
+\graphicspath{{../plots/}}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue}
+\icmltitlerunning{Learning User Tastes from 32 Million Ratings with ALS}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\newcommand{\wideplot}[3]{%
+\begin{figure*}[t]\centering
+\includegraphics[width=.94\textwidth]{#1.pdf}
+\caption{#2}\label{#3}\end{figure*}}
+\begin{document}
+\twocolumn[
+\icmltitle{Learning User Tastes from 32 Million Ratings with Alternating Least Squares}
+\begin{icmlauthorlist}
+\icmlauthor{Yemalin Morel Kpavode}{aims}
+\end{icmlauthorlist}
+\icmlaffiliation{aims}{African Institute for Mathematical Sciences (AIMS) South Africa, 6 Melrose Road, Muizenberg 7975, Cape Town, South Africa}
+\icmlcorrespondingauthor{Morel Kpavode}{yemalin@aims.ac.za}
+\icmlkeywords{MovieLens, collaborative filtering, alternating least squares, cold start}
+\vskip 0.3in
+]
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+How many ratings does a recommender need before it can learn something useful about a person's taste? I fitted a bias model and a series of matrix factorisation models to MovieLens. On a per-user time split of 32 million ratings, ten factors reduced the test root mean squared error from 0.8684 to 0.8058 stars. Twenty factors improved predictions for the most active users but increased the error overall. For movies without training ratings, adding genres produced a small gain with eight factors and a loss with two. The code and results are available at \href{https://github.com/yemal22/recom-system/tree/experiments/movielens-als}{\texttt{github.com/yemal22/recom-system}}.
+\end{abstract}
+
+\section{Introduction}
+Suppose someone gives \emph{The Fellowship of the Ring} five stars. What should come next? One possibility is to recommend a film that almost everyone rates highly. Another is to find movies that the same viewers tend to like. These rules can disagree even if they predict similar ratings.
+
+I started with a model that assigns one number to each user and one to each film. It can learn that one viewer is generous and another is demanding. Yet it ranks two unseen films in the same order for both viewers. My first experiment was to find out how much error this simple model could already explain. I then gave each viewer and each film a vector so that their interaction could change the ranking.
+
+The distinction between biases and interactions is central to the matrix factorisation approach described by \citet{koren}. It also raises a practical question. A vector with twenty free coordinates may be useful for a viewer with hundreds of ratings. What happens when I have only eighteen training ratings for that person?
+
+\begin{table}[t]
+\caption{MovieLens 32M. Movie-level summaries refer to titles with at least one rating.}
+\label{tab:data}
+\centering\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Quantity & Value\\ \midrule
+Ratings & 32,000,204\\
+Users & 200,948\\
+Movies listed / rated & 87,585 / 84,432\\
+Observed entries & 0.1886\%\\
+Mean rating (standard deviation) & 3.54 (1.06)\\
+Ratings per user, median / maximum & 73 / 33,332\\
+Ratings per movie, median / maximum & 5 / 102,929\\
+Movies with exactly one rating & 18,607\\
+Movies with fewer than 100 ratings & 85.56\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A related problem arises for movies that have never been rated. The Xbox recommender used item information alongside user feedback \citep{xbox}. I explored a smaller version of this idea, following the genre prior in \citet{paquet}. The question was whether a new movie's genre labels help predict how an existing viewer will rate it. I measured this directly on films absent from the training ratings.
+
+\section{What the data contain}
+I used two releases of MovieLens \citep{harper}. The September 2018 small release has 100,836 ratings from 610 users. I used it to check the updates, the loss and the runtime of my code. The main experiments use the October 2023 32M collection. Its ratings span 1995 to 2023 and range from half a star to five stars in half-star steps.
+
+Table~\ref{tab:data} distinguishes the catalogue from the set of rated films. There are 3,153 titles with no rating anywhere in the file. They have no target against which to score a prediction. The cold-start evaluation instead uses films that have a rating in the test set but none in training.
+
+\wideplot{data}{MovieLens 32M. The top row shows the star distribution and the number of users and movies with each degree. The bottom row shows the cumulative share of ratings when movies are ordered by popularity, and the eight most common genre labels. A movie may contribute to several genre counts.}{fig:data}
+
+\subsection{Which films account for most of the data?}
+The typical movie has only five ratings. This is easy to miss if the starting point is a random row of the ratings file. A random row is far more likely to come from one of the few very popular movies. Figure~\ref{fig:data} shows that the top 1\% of rated movies receive 54.85\% of the ratings. The top 5\% receive 88.58\%.
+
+There is a long tail on both sides of the matrix. The degree plot also has a sharp boundary at 20 ratings per user because this was a condition for inclusion in MovieLens. A straight segment on logarithmic axes does not establish a power law. In particular, these data tell us little about how many viewers would have rated only one or two movies.
+
+The most frequent rating is four stars, accounting for 26.15\% of all observations. Whole stars represent 68.73\% of the data. I treated ratings as numerical values, so a half-star error has the same cost at either end of the scale.
+
+\subsection{Popularity and mean rating}
+I grouped the movies by the number of ratings they received and computed the unweighted mean of the movie averages within each group. It increases from 2.91 stars for movies with 1--9 ratings to 3.62 for those with at least 10,000. The movies that attract more ratings also tend to score higher in this sample. The direction of causality is unclear. Viewers choose what to watch and which films to rate.
+
+This distinction matters for evaluation. A model can perform well on the average observed rating while doing poorly on the typical obscure film. I kept the overall rating error as the main measure, then examined users with short histories and films with no training history separately.
+
+\section{From ratings to a model}
+Let $\Omega$ contain the observed training pairs. For each user $m$, let $\Omega_m$ be the movies they rated. For movie $n$, let $\Omega^n$ be its training users. I write $r_{mn}$ for a rating. Missing entries do not enter the loss. In particular, an unwatched movie contributes no zero-star observation.
+
+\subsection{Biases and interactions}
+I kept the parameterisation of the first experiment, with user bias $a_m$ and movie bias $b_n$. The model predicts
+\begin{equation}
+\hat r_{mn}=a_m+b_n+u_m^\top v_n,
+\label{eq:pred}
+\end{equation}
+where $u_m,v_n\in\mathbb{R}^K$. The offsets absorb the overall level of the ratings. There is no separate intercept. With $K=0$, the predicted difference between two films $i$ and $j$ is $b_i-b_j$ for every viewer. The extra term $u_m^\top(v_i-v_j)$ lets that difference depend on the viewer.
+
+I assumed independent Gaussian noise of precision $\lambda$ on observed ratings and zero-mean Gaussian priors of precision $\gamma$ for biases and $\tau$ for each vector coordinate. Up to constants that are fixed during fitting, the negative log posterior is
+\begin{equation}
+\begin{aligned}
+E={}&\frac{\lambda}{2}\sum_{(m,n)\in\Omega}(r_{mn}-\hat r_{mn})^2\\
+    &+\frac{\gamma}{2}\left(\norm{a}^2+\norm{b}^2\right)\\
+    &+\frac{\tau}{2}\left(\norm{U}_F^2+\norm{V}_F^2\right).
+\end{aligned}\label{eq:loss}
+\end{equation}
+Rows of $U$ and $V$ hold the corresponding vectors. For example, a film with many ratings can support a substantial deviation from the prior. With little evidence, regularisation keeps the estimated deviation small.
+
+\subsection{Alternating least squares}
+The product of two unknown vectors makes the joint objective non-convex. With the movies fixed, however, I can update each user independently. For a fixed $u_m$, the derivative with respect to the user bias is
+\begin{equation}
+\frac{\partial E}{\partial a_m}
+=\lambda\sum_{n\in\Omega_m}(\hat r_{mn}-r_{mn})+\gamma a_m .
+\end{equation}
+Setting it to zero gives
+\begin{equation}
+a_m=\frac{\lambda\sum_{n\in\Omega_m}
+(r_{mn}-b_n-u_m^\top v_n)}{\lambda|\Omega_m|+\gamma}.
+\label{eq:bias}
+\end{equation}
+For the bias-only fit, I drop the dot product. Otherwise I use the new value of $a_m$ in the next step. This ordering is important because the vector update depends on the residual left after fitting the bias.
+
+For the vector, the gradient is
+\begin{equation}
+\nabla_{u_m}E=\lambda\sum_{n\in\Omega_m}
+(\hat r_{mn}-r_{mn})v_n+\tau u_m .
+\end{equation}
+Grouping the terms in $u_m$ gives the linear system
+\begin{equation}
+\begin{aligned}
+A_m &= \lambda\sum_{n\in\Omega_m}v_nv_n^\top+\tau I,\\
+c_m &= \lambda\sum_{n\in\Omega_m}(r_{mn}-a_m-b_n)v_n,\\
+A_m u_m &= c_m .
+\end{aligned}\label{eq:solve}
+\end{equation}
+Because $\tau>0$, $A_m$ is positive definite even when the user has fewer ratings than dimensions. I solve this system directly. I then swap users and movies and repeat the two updates for every movie. One complete pass over both sides is one iteration.
+
+I initialised biases at zero and drew vector entries independently from $\mathcal{N}(0,0.1^2)$. If both matrices start at zero, the right side of Equation~\ref{eq:solve} vanishes and every vector remains zero. Each update minimises the objective in its own block, so I checked that the recorded loss decreased after each sweep, allowing for rounding error.
+
+\subsection{Giving an unseen film a genre prior}
+I encoded the 19 genre labels in a matrix $X$. A movie with $d_n$ known genres has $X_{ng}=1/\sqrt{d_n}$ for each associated label $g$ and zero elsewhere. The row has unit length regardless of the number of labels. I used a zero row when no genre was listed.
+
+Let $F$ have one row $f_g^\top$ per genre. The prior mean for movie $n$ is $p_n=\sum_g X_{ng}f_g$. For example, \emph{The Fellowship of the Ring} has the labels Adventure and Fantasy in this release. Its prior is the sum of those two vectors divided by $\sqrt{2}$. The data can move the fitted movie vector away from that starting point.
+
+I replaced the movie penalty in Equation~\ref{eq:loss} with
+\begin{equation}
+\frac{\tau}{2}\left(\norm{V-XF}_F^2+\norm{F}_F^2\right).
+\label{eq:genre}
+\end{equation}
+The bias updates and user equations stay the same. The new movie update is
+\begin{equation}
+\begin{aligned}
+B_n &= \lambda\sum_{m\in\Omega^n}u_mu_m^\top+\tau I,\\
+B_n v_n &= \lambda\sum_{m\in\Omega^n}(r_{mn}-a_m-b_n)u_m
+           +\tau p_n .
+\end{aligned}\label{eq:item}
+\end{equation}
+With no observations, $B_n=\tau I$, so $v_n=p_n$ and $b_n=0$. This gives a direct check on the implementation. In the plain model the same movie must have $v_n=0$.
+
+The unrated movies can be eliminated from Equation~\ref{eq:genre} by setting them to their prior means. Write $X_R,V_R$ for the rows of movies with training ratings. Setting the derivative with respect to $F$ to zero gives
+\begin{equation}
+(X_R^\top X_R+I)F=X_R^\top V_R .
+\label{eq:features}
+\end{equation}
+I solve this 19-by-19 system for all coordinates together, then refresh the vectors of the unseen films. This leaves their predicted ratings dependent on genre information without using any test ratings.
+
+\wideplot{small}{MovieLens Small. Training loss falls in both experiments. With ten factors, the first few updates lower training error and raise test error. The two rows have different iteration budgets and vertical scales.}{fig:small}
+
+\section{Checking the model on MovieLens Small}
+I shuffled each user's ratings with a fixed seed of zero and held out $\lfloor n_m/10\rfloor$ of the $n_m$ ratings for that user. This gave 91,018 training and 9,818 test observations. I built an index in each direction for each split. A row in the user index gives the films and ratings for one viewer. The movie index gives the viewers and ratings for one film.
+
+For a set $S$ of observed pairs I measured the error in stars,
+\begin{equation}
+\mathrm{RMSE}(S)=
+\sqrt{\frac{1}{|S|}\sum_{(m,n)\in S}(r_{mn}-\hat r_{mn})^2}.
+\end{equation}
+I used the raw predictions without clipping them to the rating scale. This measure gives each rating the same weight. A person who supplies fifty test ratings therefore has ten times the influence of a person who supplies five.
+
+\subsection{A falling loss and a rising test error}
+I fixed $\lambda=1$, $\gamma=0.1$ and $\tau=5$. For the bias model the loss fell from 29,961 after the first iteration to 28,641 after ten. The test RMSE was already 0.8657 after two iterations. It changed little afterwards, ending at 0.8667 against a training RMSE of 0.7838.
+
+With ten factors I ran twice as many iterations to see whether the two curves would come back together. Figure~\ref{fig:small} shows what happened. Between iterations one and two the training error fell from 0.7542 to 0.6261, while the test error rose from 0.8790 to 0.8890. At iteration twenty the loss had dropped from 28,304 to 20,442, and training RMSE had reached 0.5549. The test RMSE was still 0.8960.
+
+This was the first indication of overfitting. With 610 users and 9,724 rated films, adding ten factors introduces 103,340 coordinates for 91,018 training ratings. The prior constrains how many of these can vary freely. Even so, the reduction in training error gave a misleading impression of how well the model could predict another rating.
+
+\subsection{How much faster is one sweep?}
+My first implementation used a Python loop over rows with NumPy for the matrix operations. The same small computations were repeated thousands of times. I moved the loops into Numba and used parallel updates within each half of a sweep. Every worker reads the same fixed movie parameters during the user pass and writes to separate user rows. The roles reverse only after all users have been updated.
+
+I timed a full user and movie sweep at $K=10$, starting both versions from the same parameters. After compilation, the median of three runs was 0.333 seconds with the original loop and 0.0219 seconds with the compiled version, a factor of 15.2 on this machine. The resulting biases and vectors agreed to absolute and relative tolerances of $10^{-9}$. The timing excludes data loading, compilation and evaluation.
+
+\wideplot{validation}{Validation on 20,000 users. Left, changing the number of factors at iteration ten with $\lambda=1$ and $\tau=5$. Right, changing the vector penalty at $K=8$ with $\lambda=1$. The weakest penalty gives the largest validation error at iteration ten.}{fig:validation}
+
+\section{Moving to 32 million ratings}
+A dense array of the rated films and users would take about 63 GiB even at four bytes per entry. Instead, each index stores the start of every row and two flat arrays containing the other entity's index and the rating. The ratings use single precision and the linear systems use double precision. I permuted the order of rows so that the most expensive movies would be spread across workers.
+
+For $M$ users and $N$ films, forming the normal equations and solving them costs roughly
+$O(|\Omega|K^2+(M+N)K^3)$ per sweep for $K>0$. I used eight Numba threads and limited BLAS to one thread inside the updates. For ten sweeps on the large training split the recorded update times totalled 34.6 seconds at $K=10$ and 82.8 seconds at $K=20$. These timings vary with machine load. I measured the speed ratio on the small dataset only.
+
+\subsection{Which ratings should be hidden?}
+In the small experiment, a random test rating could come from the beginning of a user's history. I wanted the larger experiment to ask how well earlier ratings predict later ones. I sorted each user's ratings by timestamp, using movie ID to break ties. I reserved the last $\lfloor n_m/10\rfloor$ for testing and the preceding block of the same size for validation. The first block contained 25,771,222 ratings. Each held-out block contained 3,114,491.
+
+There are two limits to this interpretation of time. First, the last training timestamp after refitting equals the first test timestamp for 32,145 users. In fact, 58.8\% of users recorded their entire history in less than 24 hours. Movie ID gives a reproducible order within a tie, but says little about which film was watched first. Second, the cutoff is personal. A film can have ratings from other viewers after the time of a given prediction. A deployment simulation would need a common calendar cutoff.
+
+\wideplot{scale}{MovieLens 32M with $\lambda=1$, $\gamma=0.1$ and $\tau=5$. Solid lines show training error and dashed lines show test error. At right the training objective includes both parameter penalties.}{fig:scale}
+
+\subsection{Selecting the dimension and penalties}
+I sampled 20,000 users uniformly without replacement with seed zero and kept their original splits. This left 2,549,542 ratings for fitting and 308,128 for validation. I used the smaller group to try several settings before fitting the full training set.
+
+With $\lambda=1$, $\tau=5$ and $\gamma=0.1$, validation RMSE dropped from 0.8721 for biases to 0.8392 with two factors. Four factors gave 0.8304, and eight gave 0.8239. Doubling the dimension again raised the error to 0.8313. Even the smaller step from eight to ten gave 0.8245. I kept eight factors for the next experiment (Figure~\ref{fig:validation}).
+
+\begin{table}[t]
+\caption{Pilot results with eight factors, ten iterations and $\gamma=0.1$. Each row changes at most one precision from the initial setting $(1,5)$.}
+\label{tab:precision}
+\centering\small
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$\lambda$ & $\tau$ & Train RMSE & Validation RMSE\\ \midrule
+1 & 0.5 & 0.6928 & 0.8609\\
+1 & 5 & 0.7096 & 0.8239\\
+1 & 15 & 0.7344 & 0.8237\\
+1 & 50 & 0.7837 & 0.8441\\
+0.5 & 5 & 0.7234 & \textbf{0.8210}\\
+2 & 5 & 0.7009 & 0.8323\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:precision} shows why I did not use the smallest training error to choose the penalty. At $\tau=0.5$ the model fitted the training ratings best and had the largest validation error. At $\tau=50$ even the training fit suffered. Dividing Equation~\ref{eq:loss} by $\lambda$ makes the relevant ratios visible. Halving $\lambda$ at $\tau=5$ doubles both the vector and bias penalties relative to the squared error.
+
+The lowest validation RMSE came at $\lambda=0.5$, $\tau=5$ and iteration ten. It fell from 0.8848 after one sweep to 0.8269 after five. The last sweep reduced it from 0.8216 to 0.8210. I stopped at my ten-iteration budget while the error was still decreasing. A longer run or a joint search over the penalties could give another choice.
+
+
+\section{What changes with all users?}
+I combined training and validation and refitted from scratch on 28,885,713 ratings. I kept the bias model and the two original settings with ten and twenty factors for comparison. For reference, predicting the training mean gave a test RMSE of 1.0578. Using each user's mean gave 0.9589, and using each movie's mean with the global mean for unseen titles gave 0.9638.
+
+\begin{table}[t]
+\caption{RMSE after ten sweeps on the 32M split. The starred row was selected on validation. All rows use $\tau=5$ and $\gamma=0.1$.}
+\label{tab:main}\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & $\lambda$ & Train & Test\\ \midrule
+Biases & 1 & 0.8457 & 0.8684\\
+$K=8$* & 0.5 & 0.7296 & 0.8089\\
+$K=10$ & 1 & 0.7103 & \textbf{0.8058}\\
+$K=20$ & 1 & 0.6601 & 0.8106\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The result for ten factors reversed the one on MovieLens Small. Test RMSE fell by 0.0626 stars relative to biases alone (Table~\ref{tab:main}). More data are available for each widely rated movie. The split also changed, so the difference between these experiments cannot be attributed to sample size alone.
+
+Figure~\ref{fig:scale} shows that the loss for twenty factors ended at 6.89 million, below 7.74 million for ten. Yet the model with twenty factors missed the test ratings by more. I grouped test errors by how many ratings were available to fit each user (Table~\ref{tab:activity}).
+
+\begin{table}[t]
+\caption{Test RMSE grouped by the number of training ratings per user. Within each row I pooled the squared errors before taking the square root.}
+\label{tab:activity}\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Training ratings & $K=10$ & $K=20$\\ \midrule
+Below 30 & 0.9355 & 0.9660\\
+30--49 & 0.8857 & 0.9218\\
+50--99 & 0.8558 & 0.8802\\
+100--199 & 0.8197 & 0.8295\\
+200--499 & 0.7938 & 0.7920\\
+500 or more & 0.7676 & 0.7607\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For users with 30--49 training ratings the extra ten factors cost 0.0360 stars. For those with 500 or more they saved 0.0070. The reversal helps explain why a more flexible model can improve some predictions while losing overall. The bins describe this split. They do not establish a universal minimum history length.
+
+\wideplot{maps}{Two-dimensional fit with biases and genre information. The left panel shows selected rows of $V$ and the right shows the rows of $F$. Both use the coordinates learned by ALS. The axis ranges differ.}{fig:maps}
+
+\section{Do genres help an unseen movie?}
+There were 8,822 test ratings for 6,940 films absent from training. Of those ratings, 8,090 had at least one genre available. I kept the remaining 732 in the cold group because missing metadata are part of the prediction problem. With no movie history and no genre, the only contribution to Equation~\ref{eq:pred} is the user bias.
+
+\begin{table}[t]
+\caption{Test RMSE for all ratings, films with training data (warm) and films without any (cold). I used matching initialisations within each pair.}
+\label{tab:genres}\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Prior & $K$ & All & Warm & Cold\\ \midrule
+Zero & 2 & 0.8316 & 0.8308 & 1.0659\\
+Genres & 2 & 0.8311 & 0.8303 & 1.0763\\
+Zero & 8 & 0.8089 & 0.8082 & 1.0379\\
+Genres & 8 & 0.8077 & 0.8070 & 1.0373\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+I first fitted two factors with $\lambda=1$ so that I could see the vectors directly. The overall improvement looked promising until I separated the unseen movies. Their error rose by 0.0105 stars (Table~\ref{tab:genres}). At the validation setting of eight factors and $\lambda=0.5$ it fell by only 0.0006. Both comparisons use $\tau=5$ and $\gamma=0.1$. Since cold films account for just 0.28\% of test ratings, their error can increase almost unnoticed in the overall score.
+
+The genre prior gives each viewer a different response to a film, but the new film's bias is still zero. Two unseen films with exactly the same labels therefore receive identical predictions for every user. A genre label alone cannot separate a particularly well-liked film from others of its kind.
+
+\subsection{What the two coordinates capture}
+In Figure~\ref{fig:maps} the three \emph{Lord of the Rings} films almost coincide. \emph{Ace Ventura} and \emph{Dumb \& Dumber} sit near each other on the opposite side. A viewer whose vector points towards the trilogy will tend to have a negative interaction with those two comedies. The biases can still change the final ordering.
+
+Animation and Musical are close, while Children and Horror are far apart. IMAX sits on its own. It describes a screening format, and its location may reflect the kinds of films released in that format. I would avoid naming either axis. Rotating all three sets of vectors together leaves the dot products and the regularisation terms unchanged.
+
+\wideplot{polarisation}{Movie vector lengths after fitting all ratings. The shaded band on the left contains the 476 movies with 10,000 to 19,999 ratings. The right panel compares the same films after changing the initialisation.}{fig:polarisation}
+
+\section{A recommendation from one rating}
+After evaluation I fitted the plain eight-factor model on all 32,000,204 ratings. Its training RMSE was 0.7326. I fixed the movie parameters and added a new viewer with a single five-star rating for \emph{The Fellowship of the Ring}. Ten alternating bias and vector updates gave a profile $u$. I removed the rated movie and ranked the candidates by
+\begin{equation}
+s_n=u^\top v_n+w b_n .
+\end{equation}
+The user bias is constant across candidates. At $w=1$ this reproduces the model's ordering. Reducing $w$ puts more emphasis on the interaction. These scores are only used to rank films.
+
+\begin{table}[t]
+\caption{Top five films after one five-star rating. Each candidate has at least 100 ratings. DH denotes \emph{Harry Potter and the Deathly Hallows}.}
+\label{tab:rank}\centering\small
+\begin{tabular}{@{}rll@{}}
+\toprule
+Rank & $w=1$ & $w=0.05$\\ \midrule
+1 & Return of the King & Return of the King\\
+2 & The Two Towers & The Two Towers\\
+3 & A New Hope & DH, Part 2\\
+4 & DH, Part 2 & DH, Part 1\\
+5 & Empire Strikes Back & Half-Blood Prince\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two sequels took the first two places (Table~\ref{tab:rank}). Two \emph{Hobbit} films also entered the top ten at the lower weight. Removing the 100-rating cutoff at that weight left all ten positions unchanged. Every one of those films already had over 12,000 ratings.
+
+I tried other films with $w=0.05$. \emph{Toy Story} brought up its two sequels, then \emph{Babe}. \emph{The Matrix} gave the original three \emph{Star Wars} films. After \emph{The Godfather} I got \emph{Part II}, \emph{Raging Bull} and \emph{Goodfellas}, followed unexpectedly by \emph{Dumb \& Dumber}. The last result made me look at the length of the movie vectors.
+
+\subsection{Which films divide viewers?}
+For a given user, $|u^\top v_n|\leq\norm{u}\norm{v_n}$. A long vector allows a large change in the prediction as the viewer changes. This is a proxy for polarisation. The observed spread of ratings also includes differences in how generously people score films.
+
+Among films with at least 100 ratings, \emph{Dumb \& Dumber} had the longest vector (5.97) and \emph{Tell Me Who I Am} the shortest (0.17). All five shortest vectors came from films with fewer than 140 ratings. Regularisation can explain a short vector even if viewers disagree.
+
+I narrowed the comparison to the shaded band in Figure~\ref{fig:polarisation}. The longest vector belonged to the \emph{Avengers} film with ID 122914 (5.22), closely followed by \emph{Saw} (5.15). The shortest belonged to \emph{Panic Room} (1.39). The standard deviations of their ratings were 1.09, 1.25 and 0.85 stars respectively. Repeating the fit with seed one gave a Spearman rank correlation of 0.81 across the band. Both fits used the same ratings, so this checks sensitivity to initialisation only.
+
+I went back to the eight-factor model fitted without the test ratings. This time I selected films with 10,000 to 19,999 \emph{training} ratings and at least 100 test ratings, leaving 441 films. I ordered them by their fitted vector lengths and measured the standard deviation of each film's test ratings. From the shortest to the longest quarter, the mean standard deviations were 0.883, 0.928, 0.971 and 1.018 stars. The rank correlation between length and held-out spread was 0.60. The association persisted on unseen ratings, with considerable variation between films.
+
+\section{Conclusion}
+Ten factors gave the lowest test error overall. Twenty helped the most active viewers, while the genre prior gave little consistent improvement on unseen films. One rating was enough to recover both sequels in the opening example. To see whether that extends beyond familiar franchises, I would next hide a liked film from each user and measure how often it returns in the top ten.
+
+\clearpage
+\section*{Reproducibility}
+The \href{https://github.com/yemal22/recom-system/tree/experiments/movielens-als}{project branch} contains the executed notebooks, CPU implementation, checks, figures and results. The experiments use the \href{https://files.grouplens.org/datasets/movielens/ml-latest-small.zip}{small} and \href{https://files.grouplens.org/datasets/movielens/ml-32m.zip}{32M} releases from GroupLens. The recommendation notebook generates the movie parameters for the interactive demo.
+
+\paragraph{Assistance.} This is an AI-assisted revision of the original project. Codex helped revise the implementation, run the experiments, check the results and write this report.
+
+\bibliography{references}
+\bibliographystyle{icml2023}
+\end{document}
