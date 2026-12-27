@@ -1,0 +1,14 @@
+data/
+*.npz
+*.npy
+*.pyc
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
+report/*.pdfsync
+report/main.pdf
