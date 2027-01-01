@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+if ! git show :.gitignore 2>/dev/null | grep -Fxq '/data/'; then
+    echo "Keep /data/ in the staged .gitignore." >&2
+    exit 1
+fi
+
+if git ls-files --cached -- data/ | grep -q .; then
+    echo "Remove dataset files from Git with git rm -r --cached -- data/" >&2
+    exit 1
+fi
